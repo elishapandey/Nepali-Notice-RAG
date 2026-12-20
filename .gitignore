@@ -1,0 +1,27 @@
+﻿# Virtual Environments
+.venv/
+venv/
+ENV/
+
+# Secrets & Environment Variables (NEVER COMMIT)
+.env
+*.env
+backend/.env
+
+# Node & Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.pytest_cache/
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
