@@ -1,17 +1,18 @@
 ﻿import os
 import tempfile
-from typing import List
+from typing import List, Dict, Any
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.services.pdf_services import extract_text_from_pdf
 from app.services.summarizer import generate_nepali_summary
+from app.services.qa_service import answer_notice_question
 
 app = FastAPI(
     title="Nepali Notice RAG Agent",
-    description="नेपाली सरकारी सूचनाहरूको तथ्यपरक विश्लेषण र सारांश प्रणाली (Multi-PDF Support)",
-    version="1.1.0"
+    description="नेपाली सरकारी सूचनाहरूको तथ्यपरक विश्लेषण, सारांश तथा प्रश्नोत्तर प्रणाली",
+    version="1.2.0"
 )
 
 # Enable CORS for React frontend
@@ -28,10 +29,16 @@ class RegenerateRequest(BaseModel):
     extracted_text: str
 
 
+class ChatRequest(BaseModel):
+    question: str
+    extracted_text: str = ""
+    pages: List[Dict[str, Any]] = []
+
+
 @app.get("/")
 def home():
     return {
-        "message": "नेपाली सरकारी सूचना सारांश प्रणाली सक्रिय छ। (बहु-फाइल सपोर्ट)",
+        "message": "नेपाली सरकारी सूचना RAG प्रणाली सक्रिय छ।",
         "status": "success"
     }
 
@@ -48,8 +55,8 @@ def health_check():
 @app.post("/api/notices/process")
 async def process_notices(files: List[UploadFile] = File(...)):
     """
-    Accepts one or multiple notice PDFs, processes each through the adaptive
-    extraction and cleaning pipeline, and generates grounded summaries.
+    Accepts one or multiple notice PDFs, processes each through adaptive
+    extraction (PyMuPDF / OCR) and cleaning, and generates grounded summaries.
     """
     if not files:
         raise HTTPException(
@@ -62,7 +69,6 @@ async def process_notices(files: List[UploadFile] = File(...)):
     for file in files:
         filename = file.filename or "unknown.pdf"
 
-        # 1. Validate file extension
         if not filename.lower().endswith(".pdf"):
             processed_documents.append({
                 "filename": filename,
@@ -72,7 +78,6 @@ async def process_notices(files: List[UploadFile] = File(...)):
             await file.close()
             continue
 
-        # 2. Read file content
         content = await file.read()
 
         if not content:
@@ -108,7 +113,6 @@ async def process_notices(files: List[UploadFile] = File(...)):
                 temp_file.write(content)
                 temp_path = temp_file.name
 
-            # 3. Extraction & Cleaning (Direct or OCR)
             extract_result = extract_text_from_pdf(temp_path)
 
             if not extract_result["success"]:
@@ -120,8 +124,6 @@ async def process_notices(files: List[UploadFile] = File(...)):
                 continue
 
             extracted_text = extract_result["text"]
-
-            # 4. Grounded Summarization via Gemini
             summary_result = generate_nepali_summary(extracted_text)
 
             if not summary_result["success"]:
@@ -132,7 +134,6 @@ async def process_notices(files: List[UploadFile] = File(...)):
                 })
                 continue
 
-            # Successfully processed
             processed_documents.append({
                 "filename": filename,
                 "success": True,
@@ -153,7 +154,6 @@ async def process_notices(files: List[UploadFile] = File(...)):
                 os.remove(temp_path)
             await file.close()
 
-    # If all files failed, return 422
     any_success = any(doc.get("success") for doc in processed_documents)
     if not any_success:
         raise HTTPException(
@@ -171,7 +171,7 @@ async def process_notices(files: List[UploadFile] = File(...)):
 @app.post("/api/notices/regenerate")
 def regenerate_summary(payload: RegenerateRequest):
     """
-    Regenerates the Nepali summary using already extracted text without re-uploading the PDF.
+    Regenerates the Nepali summary using cached text without re-uploading the PDF.
     """
     if not payload.extracted_text or len(payload.extracted_text.strip()) < 30:
         raise HTTPException(
@@ -191,3 +191,23 @@ def regenerate_summary(payload: RegenerateRequest):
         "success": True,
         "summary": summary_result["summary"]
     }
+
+
+@app.post("/api/notices/chat")
+def chat_with_notice(payload: ChatRequest):
+    """
+    Answers user questions strictly based on the extracted notice text with page citations.
+    """
+    result = answer_notice_question(
+        question=payload.question,
+        pages=payload.pages,
+        extracted_text=payload.extracted_text
+    )
+
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=400 if "प्रश्न" in result.get("message", "") else 500,
+            detail=result.get("message")
+        )
+
+    return result

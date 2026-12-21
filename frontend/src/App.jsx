@@ -1,5 +1,4 @@
-﻿
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   UploadCloud,
   FileText,
@@ -11,10 +10,13 @@ import {
   BookOpen,
   Building2,
   Trash2,
-  Plus,
   ShieldCheck,
   ChevronRight,
-  Layers
+  Layers,
+  MessageSquare,
+  Send,
+  HelpCircle,
+  CornerDownLeft
 } from 'lucide-react';
 
 export default function App() {
@@ -28,7 +30,19 @@ export default function App() {
   const [activePage, setActivePage] = useState(1);
   const [copied, setCopied] = useState(false);
 
+  // Chat State (Map of docIndex -> array of messages)
+  const [chatHistories, setChatHistories] = useState({});
+  const [question, setQuestion] = useState('');
+  const [answering, setAnswering] = useState(false);
+
   const API_BASE = 'http://127.0.0.1:8000';
+
+  const SUGGESTED_QUESTIONS = [
+    'यस सूचना अनुसार निवेदन दिने अन्तिम म्याद कहिले हो?',
+    'सम्पर्क व्यक्ति र फोन नम्बर के हो?',
+    'कुन-कुन स्थानीय तहहरू यसमा सहभागी हुन पाउँदैनन्?',
+    'सर्वोच्च अदालतको मुद्दा सम्बन्धमा के उल्लेख छ?'
+  ];
 
   const handleFilesSelected = (selectedFiles) => {
     const validPdfs = [];
@@ -43,7 +57,6 @@ export default function App() {
         errorMsg = '१० MB भन्दा ठूला फाइलहरू समावेश गर्न सकिँदैन।';
         continue;
       }
-      // Avoid duplicate additions
       if (!files.some((existing) => existing.name === f.name && existing.size === f.size)) {
         validPdfs.push(f);
       }
@@ -68,6 +81,7 @@ export default function App() {
     setLoading(true);
     setError('');
     setDocuments([]);
+    setChatHistories({});
 
     const formData = new FormData();
     files.forEach((f) => {
@@ -98,6 +112,7 @@ export default function App() {
   };
 
   const currentDoc = documents[selectedDocIndex] || null;
+  const currentChat = chatHistories[selectedDocIndex] || [];
 
   const handleRegenerate = async () => {
     if (!currentDoc?.extracted_text) return;
@@ -135,6 +150,57 @@ export default function App() {
     }
   };
 
+  const handleSendQuestion = async (customQ = null) => {
+    const qToSend = (customQ || question).trim();
+    if (!qToSend || !currentDoc || answering) return;
+
+    // Add user question to chat
+    const userMsg = { sender: 'user', text: qToSend };
+    setChatHistories((prev) => ({
+      ...prev,
+      [selectedDocIndex]: [...(prev[selectedDocIndex] || []), userMsg],
+    }));
+
+    if (!customQ) setQuestion('');
+    setAnswering(true);
+
+    try {
+      const response = await fetch(`${API_BASE}/api/notices/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: qToSend,
+          extracted_text: currentDoc.extracted_text,
+          pages: currentDoc.pages,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        const aiMsg = { sender: 'ai', text: data.answer };
+        setChatHistories((prev) => ({
+          ...prev,
+          [selectedDocIndex]: [...(prev[selectedDocIndex] || []), aiMsg],
+        }));
+      } else {
+        const errorMsg = { sender: 'ai', text: data.detail || 'उत्तर प्राप्त गर्न सकिएन।' };
+        setChatHistories((prev) => ({
+          ...prev,
+          [selectedDocIndex]: [...(prev[selectedDocIndex] || []), errorMsg],
+        }));
+      }
+    } catch (err) {
+      const errorMsg = { sender: 'ai', text: 'सर्भरसँग सम्पर्क हुन सकेन।' };
+      setChatHistories((prev) => ({
+        ...prev,
+        [selectedDocIndex]: [...(prev[selectedDocIndex] || []), errorMsg],
+      }));
+    } finally {
+      setAnswering(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       {/* Header */}
@@ -149,7 +215,7 @@ export default function App() {
                 नेपाली सरकारी सूचना RAG सहायक
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                मुख्यमन्त्री तथा मन्त्रिपरिषद्को कार्यालय, लुम्बिनी प्रदेश — बहु-सूचना विश्लेषण प्रणाली
+                मुख्यमन्त्री तथा मन्त्रिपरिषद्को कार्यालय, लुम्बिनी प्रदेश — तथ्यपरक सारांश तथा प्रश्नोत्तर प्रणाली
               </p>
             </div>
           </div>
@@ -266,7 +332,7 @@ export default function App() {
         {/* Multi-Document Results Display */}
         {documents.length > 0 && currentDoc && (
           <div className="space-y-6">
-            {/* Document Selector Pills (Tabs for each file) */}
+            {/* Document Selector Tabs */}
             <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center space-x-2 overflow-x-auto">
               <div className="flex items-center space-x-1 text-xs font-bold text-slate-500 mr-2 shrink-0">
                 <Layers className="w-4 h-4 text-red-700" />
@@ -296,7 +362,7 @@ export default function App() {
               ))}
             </div>
 
-            {/* If the selected document had an error */}
+            {/* Document Error Display */}
             {!currentDoc.success ? (
               <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-red-700">
                 <h4 className="font-bold text-sm">यो सूचना प्रशोधन गर्न सकिएन:</h4>
@@ -421,6 +487,105 @@ export default function App() {
                     )}
                   </div>
                 )}
+
+                {/* Interactive Q&A Chat Section */}
+                <section className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div className="flex items-center space-x-2">
+                      <div className="bg-red-100 text-red-700 p-2 rounded-xl">
+                        <MessageSquare className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-base">
+                          यस सूचना सम्बन्धी प्रश्न सोध्नुहोस् (Interactive Q&A)
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          सोधिएका प्रश्नको उत्तर यही सूचनाको आधारमा पृष्ठ प्रमाणीकरण सहित दिइनेछ।
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Suggested Question Chips */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-500 flex items-center space-x-1">
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      <span>प्रायः सोधिने प्रश्नहरू:</span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {SUGGESTED_QUESTIONS.map((sq, i) => (
+                        <button
+                          key={i}
+                          onClick={() => handleSendQuestion(sq)}
+                          disabled={answering}
+                          className="bg-slate-50 hover:bg-red-50 hover:text-red-700 hover:border-red-200 border border-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer disabled:opacity-50"
+                        >
+                          {sq}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Chat Message History */}
+                  {currentChat.length > 0 && (
+                    <div className="space-y-3 bg-slate-50/70 p-4 rounded-xl border border-slate-200/60 max-h-96 overflow-y-auto">
+                      {currentChat.map((msg, idx) => (
+                        <div
+                          key={idx}
+                          className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+                        >
+                          <div
+                            className={`max-w-[85%] rounded-2xl p-3.5 text-sm ${
+                              msg.sender === 'user'
+                                ? 'bg-red-700 text-white rounded-br-xs'
+                                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-xs shadow-xs'
+                            }`}
+                          >
+                            <div className="font-semibold text-xs mb-1 opacity-75">
+                              {msg.sender === 'user' ? 'तपाईंको प्रश्न' : 'सूचना सहायक'}
+                            </div>
+                            <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {answering && (
+                        <div className="flex justify-start">
+                          <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-xs p-3.5 text-xs text-slate-500 flex items-center space-x-2 shadow-xs">
+                            <RefreshCw className="w-4 h-4 animate-spin text-red-700" />
+                            <span>सूचनाको अध्ययन गरी उत्तर खोजिँदैछ...</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Question Input Form */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSendQuestion();
+                    }}
+                    className="flex items-center space-x-2"
+                  >
+                    <input
+                      type="text"
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      placeholder="यस सूचना बारे कुनै पनि प्रश्न यहाँ लेख्नुहोस् (उदा: निवेदन कहिलेसम्म दिन सकिन्छ?)..."
+                      disabled={answering}
+                      className="flex-1 border border-slate-300 focus:border-red-600 focus:ring-1 focus:ring-red-600 rounded-xl px-4 py-2.5 text-sm bg-white outline-none transition"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!question.trim() || answering}
+                      className="px-5 py-2.5 bg-red-700 hover:bg-red-800 disabled:bg-slate-300 text-white rounded-xl text-sm font-semibold flex items-center space-x-1.5 transition shadow-xs cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <span>सोध्नुहोस्</span>
+                      <Send className="w-4 h-4" />
+                    </button>
+                  </form>
+                </section>
               </>
             )}
           </div>
