@@ -15,8 +15,7 @@ import {
   Layers,
   MessageSquare,
   Send,
-  HelpCircle,
-  CornerDownLeft
+  HelpCircle
 } from 'lucide-react';
 
 export default function App() {
@@ -30,18 +29,17 @@ export default function App() {
   const [activePage, setActivePage] = useState(1);
   const [copied, setCopied] = useState(false);
 
-  // Chat State (Map of docIndex -> array of messages)
+  // Chat State
   const [chatHistories, setChatHistories] = useState({});
   const [question, setQuestion] = useState('');
   const [answering, setAnswering] = useState(false);
 
   const API_BASE = 'http://127.0.0.1:8000';
 
-  const SUGGESTED_QUESTIONS = [
-    'यस सूचना अनुसार निवेदन दिने अन्तिम म्याद कहिले हो?',
-    'सम्पर्क व्यक्ति र फोन नम्बर के हो?',
-    'कुन-कुन स्थानीय तहहरू यसमा सहभागी हुन पाउँदैनन्?',
-    'सर्वोच्च अदालतको मुद्दा सम्बन्धमा के उल्लेख छ?'
+  const DEFAULT_QUESTIONS = [
+    'यस सूचनाको मुख्य विषय के हो?',
+    'निवेदन वा प्रस्ताव पेश गर्ने अन्तिम म्याद कहिलेसम्म हो?',
+    'सम्पर्क व्यक्ति र आवश्यक कागजात के-के हुन्?'
   ];
 
   const handleFilesSelected = (selectedFiles) => {
@@ -105,7 +103,7 @@ export default function App() {
         setError(data.detail || 'सूचना प्रशोधन गर्न सकिएन।');
       }
     } catch (err) {
-      setError('सर्भरसँग सम्पर्क हुन सकेन। कृपया ब्याकइन्ड (FastAPI) चलिरहेको सुनिश्चित गर्नुहोस्।');
+      setError('सर्भरसँग सम्पर्क हुन सकेन। कृपया ब्याकइन्ड चलिरहेको सुनिश्चित गर्नुहोस्।');
     } finally {
       setLoading(false);
     }
@@ -154,7 +152,6 @@ export default function App() {
     const qToSend = (customQ || question).trim();
     if (!qToSend || !currentDoc || answering) return;
 
-    // Add user question to chat
     const userMsg = { sender: 'user', text: qToSend };
     setChatHistories((prev) => ({
       ...prev,
@@ -178,20 +175,20 @@ export default function App() {
       const data = await response.json();
 
       if (response.ok && data.success) {
-        const aiMsg = { sender: 'ai', text: data.answer };
+        const aiMsg = { sender: 'ai', text: data.answer, question: qToSend };
         setChatHistories((prev) => ({
           ...prev,
           [selectedDocIndex]: [...(prev[selectedDocIndex] || []), aiMsg],
         }));
       } else {
-        const errorMsg = { sender: 'ai', text: data.detail || 'उत्तर प्राप्त गर्न सकिएन।' };
+        const errorMsg = { sender: 'ai', text: data.detail || 'उत्तर प्राप्त गर्न सकिएन।', question: qToSend };
         setChatHistories((prev) => ({
           ...prev,
           [selectedDocIndex]: [...(prev[selectedDocIndex] || []), errorMsg],
         }));
       }
     } catch (err) {
-      const errorMsg = { sender: 'ai', text: 'सर्भरसँग सम्पर्क हुन सकेन।' };
+      const errorMsg = { sender: 'ai', text: 'सर्भरसँग सम्पर्क हुन सकेन।', question: qToSend };
       setChatHistories((prev) => ({
         ...prev,
         [selectedDocIndex]: [...(prev[selectedDocIndex] || []), errorMsg],
@@ -201,6 +198,36 @@ export default function App() {
     }
   };
 
+const handleRegenerateAnswer = async (msgIndex, questionText) => {
+    if (!questionText || !currentDoc || answering) return;
+
+    setAnswering(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/notices/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: questionText,
+          extracted_text: currentDoc.extracted_text,
+          pages: currentDoc.pages,
+          is_regeneration: true, // Tells backend to use higher temperature and fresh phrasing!
+        }),
+      });
+
+      const data = await response.json();
+      if (response.ok && data.success) {
+        setChatHistories((prev) => {
+          const list = [...(prev[selectedDocIndex] || [])];
+          list[msgIndex] = { sender: 'ai', text: data.answer, question: questionText };
+          return { ...prev, [selectedDocIndex]: list };
+        });
+      }
+    } catch (err) {
+      // Keep old message on error
+    } finally {
+      setAnswering(false);
+    }
+  };
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       {/* Header */}
@@ -453,7 +480,6 @@ export default function App() {
                           फाइल: <span className="font-semibold text-slate-800">{currentDoc.filename}</span> — सारांशका बुँदाहरू कुन पृष्ठबाट निकालिएका हुन् भनी हेर्नुहोस्।
                         </p>
                       </div>
-                      {/* Page Selector */}
                       <div className="flex items-center space-x-1.5">
                         {currentDoc.pages.map((p) => (
                           <button
@@ -471,7 +497,6 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Page Content View */}
                     {currentDoc.pages.find((p) => p.page === activePage) && (
                       <div className="space-y-3">
                         <div className="flex items-center justify-between text-xs text-slate-500">
@@ -490,32 +515,34 @@ export default function App() {
 
                 {/* Interactive Q&A Chat Section */}
                 <section className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                    <div className="flex items-center space-x-2">
-                      <div className="bg-red-100 text-red-700 p-2 rounded-xl">
-                        <MessageSquare className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-slate-900 text-base">
-                          यस सूचना सम्बन्धी प्रश्न सोध्नुहोस् (Interactive Q&A)
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                          सोधिएका प्रश्नको उत्तर यही सूचनाको आधारमा पृष्ठ प्रमाणीकरण सहित दिइनेछ।
-                        </p>
-                      </div>
+                  <div className="flex items-center space-x-2 border-b border-slate-100 pb-4">
+                    <div className="bg-red-100 text-red-700 p-2 rounded-xl">
+                      <MessageSquare className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-base">
+                        यस सूचना सम्बन्धी प्रश्न सोध्नुहोस् (Interactive Q&A)
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        सोधिएका प्रश्नको उत्तर यही सूचनाको आधारमा पृष्ठ प्रमाणीकरण सहित दिइनेछ।
+                      </p>
                     </div>
                   </div>
 
-                  {/* Suggested Question Chips */}
+                  {/* Suggested Questions (Dynamic from AI or Default) */}
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-slate-500 flex items-center space-x-1">
-                      <HelpCircle className="w-3.5 h-3.5" />
-                      <span>प्रायः सोधिने प्रश्नहरू:</span>
+                      <HelpCircle className="w-3.5 h-3.5 text-red-700" />
+                      <span>यस सूचनाबाट सोध्न सकिने मुख्य प्रश्नहरू:</span>
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {SUGGESTED_QUESTIONS.map((sq, i) => (
+                      {(currentDoc.suggested_questions?.length > 0
+                        ? currentDoc.suggested_questions
+                        : DEFAULT_QUESTIONS
+                      ).map((sq, i) => (
                         <button
                           key={i}
+                          type="button"
                           onClick={() => handleSendQuestion(sq)}
                           disabled={answering}
                           className="bg-slate-50 hover:bg-red-50 hover:text-red-700 hover:border-red-200 border border-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer disabled:opacity-50"
@@ -529,25 +556,59 @@ export default function App() {
                   {/* Chat Message History */}
                   {currentChat.length > 0 && (
                     <div className="space-y-3 bg-slate-50/70 p-4 rounded-xl border border-slate-200/60 max-h-96 overflow-y-auto">
-                      {currentChat.map((msg, idx) => (
-                        <div
-                          key={idx}
-                          className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-                        >
+                      {currentChat.map((msg, idx) => {
+                        const userQ =
+                          msg.question ||
+                          (idx > 0 && currentChat[idx - 1]?.sender === 'user'
+                            ? currentChat[idx - 1].text
+                            : '');
+
+                        return (
                           <div
-                            className={`max-w-[85%] rounded-2xl p-3.5 text-sm ${
-                              msg.sender === 'user'
-                                ? 'bg-red-700 text-white rounded-br-xs'
-                                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-xs shadow-xs'
-                            }`}
+                            key={idx}
+                            className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
                           >
-                            <div className="font-semibold text-xs mb-1 opacity-75">
-                              {msg.sender === 'user' ? 'तपाईंको प्रश्न' : 'सूचना सहायक'}
+                            <div
+                              className={`max-w-[85%] rounded-2xl p-3.5 text-sm ${
+                                msg.sender === 'user'
+                                  ? 'bg-red-700 text-white rounded-br-xs'
+                                  : 'bg-white border border-slate-200 text-slate-800 rounded-bl-xs shadow-xs'
+                              }`}
+                            >
+                              <div className="font-semibold text-xs mb-1 opacity-75">
+                                {msg.sender === 'user' ? 'तपाईंको प्रश्न' : 'सूचना सहायक'}
+                              </div>
+                              <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
                             </div>
-                            <div className="whitespace-pre-wrap leading-relaxed">{msg.text}</div>
+
+                            {/* Action buttons under AI response */}
+                            {msg.sender === 'ai' && (
+                              <div className="flex items-center space-x-2 mt-1.5 ml-2 text-xs text-slate-500">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRegenerateAnswer(idx, userQ)}
+                                  disabled={answering}
+                                  className="text-slate-600 hover:text-red-700 flex items-center space-x-1 transition cursor-pointer disabled:opacity-40"
+                                  title="पुनः उत्तर लिनुहोस्"
+                                >
+                                  <RefreshCw className={`w-3 h-3 ${answering ? 'animate-spin' : ''}`} />
+                                  <span>पुनः उत्तर लिनुहोस्</span>
+                                </button>
+                                <span>•</span>
+                                <button
+                                  type="button"
+                                  onClick={() => navigator.clipboard.writeText(msg.text)}
+                                  className="text-slate-600 hover:text-slate-900 flex items-center space-x-1 transition cursor-pointer"
+                                  title="उत्तर कपी गर्नुहोस्"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>कपी</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
 
                       {answering && (
                         <div className="flex justify-start">

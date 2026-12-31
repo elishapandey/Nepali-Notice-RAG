@@ -33,6 +33,7 @@ class ChatRequest(BaseModel):
     question: str
     extracted_text: str = ""
     pages: List[Dict[str, Any]] = []
+    is_regeneration: bool = False
 
 
 @app.get("/")
@@ -139,6 +140,7 @@ async def process_notices(files: List[UploadFile] = File(...)):
                 "success": True,
                 "total_pages": len(extract_result["pages"]),
                 "summary": summary_result["summary"],
+                "suggested_questions": summary_result.get("suggested_questions", []),
                 "extracted_text": extracted_text,
                 "pages": extract_result["pages"]
             })
@@ -195,19 +197,17 @@ def regenerate_summary(payload: RegenerateRequest):
 
 @app.post("/api/notices/chat")
 def chat_with_notice(payload: ChatRequest):
-    """
-    Answers user questions strictly based on the extracted notice text with page citations.
-    """
-    result = answer_notice_question(
-        question=payload.question,
-        pages=payload.pages,
-        extracted_text=payload.extracted_text
+  result = answer_notice_question(
+      question=payload.question,
+      pages=payload.pages,
+      extracted_text=payload.extracted_text,
+      is_regeneration=payload.is_regeneration,
+  )
+
+  if not result.get("success"):
+    raise HTTPException(
+        status_code=400 if "प्रश्न" in result.get("message", "") else 500,
+        detail=result.get("message"),
     )
 
-    if not result.get("success"):
-        raise HTTPException(
-            status_code=400 if "प्रश्न" in result.get("message", "") else 500,
-            detail=result.get("message")
-        )
-
-    return result
+  return result
