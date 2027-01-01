@@ -1,91 +1,52 @@
-﻿# Nepali Notice RAG Agent: AI-Powered Government Notice Intelligence
+﻿# Nepali Notice RAG Agent: Technical Architecture & Evaluation Report
 
-An end-to-end AI system designed to ingest, decode, extract, summarize, and query formal Nepali Government Notice PDFs with **strict factual grounding (Zero Hallucination)**, page-by-page source traceability, native Nepali voice synthesis, and branded PDF export.
-
-Target Organization: **Office of the Chief Minister and Council of Ministers, Lumbini Province** ([ocmcm.lumbini.gov.np](https://ocmcm.lumbini.gov.np/))
-
----
-
-## 🌟 Key Features
-
-1. **Adaptive Multi-Tier PDF Extraction:**
-   - **Direct PyMuPDF Extraction:** Instant, lossless extraction for modern digitally-generated Unicode PDFs.
-   - **Legacy Font Decoding:** Automatically detects 8-bit Preeti/Kantipur fonts and legacy JasperReports character encodings.
-   - **400 DPI Nepali Tesseract OCR:** Automatic fallback for scanned image documents and degraded files.
-2. **Table Gridline Removal Preprocessor:**
-   - Automatically detects and erases horizontal and vertical table borders, eliminating the #1 cause of OCR row skipping.
-   - Preserves 100% of data rows in multi-column employee transfer and budget tables.
-3. **Strictly Grounded Nepali Summaries:**
-   - 6-point structured summary in clean Devanagari powered by Google Gemini 3.5 Flash Lite.
-   - Declares missing attributes as 'सूचनामा उल्लेख नभएको' rather than hallucinating false dates, numbers, or offices.
-4. **Interactive Nepali RAG Q&A:**
-   - Ask natural-language questions about any uploaded notice in Nepali.
-   - Every answer is tagged with exact page citations (e.g., \[स्रोत: पृष्ठ १]\).
-   - Generates 3-4 dynamic, AI-suggested questions tailored specifically to each uploaded notice.
-5. **Diverse Phrasing Regeneration:**
-   - Summary and Q&A answers can be regenerated on demand with higher temperature (=0.7$) for alternative phrasing without altering underlying facts.
-6. **Accessibility & Export:**
-   - **Native Nepali Audio (gTTS):** Pure Nepali neural voice synthesis (\lang='ne'\) reads all 6 summary points aloud.
-   - **Branded PDF Export:** Download official summary reports named \<original_filename>_summarized.pdf\.
-7. **Source Traceability Panel:**
-   - Inspect raw page-by-page OCR/digital text alongside the summary to verify any fact against the original notice.
-8. **Multi-PDF Batch Processing:**
-   - Upload multiple notices simultaneously with an interactive document switcher.
+**Project Type:** AI-Powered Nepali Government Notice Extraction, Summarization, and Grounded Q&A System  
+**Target Organization:** Office of the Chief Minister and Council of Ministers, Lumbini Province (https://ocmcm.lumbini.gov.np/)  
+**Core Technologies:** Python 3.13, FastAPI, PyMuPDF, Tesseract OCR (nep+eng), Google Gemini 3.5 Flash Lite, gTTS, React 19, Tailwind CSS v4  
 
 ---
 
-## 🏗️ System Architecture
+## 1. Executive Summary & Problem Statement
 
-\\\
-                      [ User Uploads Notice PDFs ]
-                                   │
-                                   ▼
-                   [ File Signature & Size Validation ]
-                        (%PDF-, Max 10MB per file)
-                                   │
-                                   ▼
-             ┌───────────────────────────────────────────┐
-             │         Page-by-Page Quality Check        │
-             └───────────────────────────────────────────┘
-                                   │
-         ┌─────────────────────────┴─────────────────────────┐
-         │                                                   │
-  [ Valid Unicode Text ]                       [ Empty, Corrupted, or Preeti ]
-         │                                                   │
-         ▼                                                   ▼
-[ Direct Fast PyMuPDF ]                       [ 400 DPI High-Res Page Render ]
-                                                             │
-                                                             ▼
-                                              [ Table Gridline Removal Filter ]
-                                              (Erases horizontal & vertical lines)
-                                                             │
-                                                             ▼
-                                              [ Tesseract OCR (nep + eng) ]
-         │                                                   │
-         └─────────────────────────┬─────────────────────────┘
-                                   │
-                                   ▼
-                 [ Nepali Text Cleaner & Normalizer ]
-           (Strips emblem noise, normalizes danda ।, NFKC)
-                                   │
-                                   ▼
-                 [ Gemini 3.5 Flash Lite Reasoning ]
-                                   │
-         ┌─────────────────────────┼─────────────────────────┐
-         │                         │                         │
-         ▼                         ▼                         ▼
- [ 6-Point Structured ]  [ 3-4 Dynamic AI ]     [ Grounded Q&A Chat ]
-  Devanagari Summary      Suggested Questions    with Page Citations
-         │                         │                         │
-         └─────────────────────────┼─────────────────────────┘
-                                   │
-                                   ▼
-           [ Export & Accessibility: gTTS Audio & PDF Export ]
-\\\
+Nepali government notices and circulars are traditionally distributed as PDF files that present severe technical barriers to standard NLP pipelines:
+
+1. **Legacy Font Encodings:** Many official circulars are typed using 8-bit visual legacy fonts (such as Preeti or Kantipur) or generated by older report-builders (like JasperReports) where Devanagari characters are mapped to Latin or Extended-ASCII codepoints rather than standard Unicode. Standard extractors extract garbled characters (e.g., 'èथानीय Ĥशासन' or 'gcd,T{-.* n2n').
+2. **Tabular Data Loss in Standard OCR:** Official documents (such as employee transfer lists) rely on multi-column grid borders. Standard OCR engines mistake black gridlines for characters, dropping more than 60% of data rows and shifting cells.
+3. **Hallucination Risks in Generic LLM Wrappers:** When citizens or administrators need critical dates, quotas, or legal conditions, generic LLMs frequently invent missing details (hallucinations) rather than explicitly declaring missing information.
+
+The **Nepali Notice RAG Agent** solves all three problems by introducing an adaptive multi-tier extraction pipeline, automated table gridline removal, strict prompt grounding with page citations, and full native Nepali voice synthesis.
 
 ---
 
-## 📊 Real Notice Case Studies Tested
+## 2. The 3 Core Engineering Solutions
+
+### A. Intelligent Legacy Preeti & Ligature Font Detection
+Rather than relying on brittle character converters, the system computes:
+- Devanagari Unicode ratio (0x0900 - 0x097F)
+- Corrupted Extended-ASCII glyph ratio (ord(c) > 127)
+- Preeti ASCII punctuation density ({, }, \, +, ~, *)
+
+If text has 0% Devanagari and high Preeti punctuation (such as 'gcd,T{-.*'), the pipeline automatically routes the page to OCR, transforming raw keyboard keystrokes into clean, authentic Devanagari Unicode without manual font conversion.
+
+### B. Table Gridline Removal Preprocessor
+Tabular notices (e.g. employee transfer lists) dropped over 60% of entries in standard OCR due to cell border interference. 
+
+**Our Solution:**
+1. Render pages at 400 DPI.
+2. Binarize to pure black and white.
+3. Automatically identify and erase horizontal runs >= 20% page width and vertical runs >= 10% page height using byte-level operations.
+4. Run Tesseract with --psm 6.
+
+**Result:** Data completeness jumped from **38% (13/33 rows)** to **100% (33/33 rows)**.
+
+### C. Zero-Hallucination Grounding & Traceability
+- **Strict Prompt Grounding:** Gemini is explicitly instructed never to invent dates, offices, or requirements. If missing, it writes 'सूचनामा उल्लेख नभएको'.
+- **Page-Level Traceability:** Every summary and Q&A response is linked to the exact page number (e.g., [स्रोत: पृष्ठ १]), allowing users to audit claims against raw extracted text in the Source Traceability panel.
+- **Dynamic Temperature Regeneration:** Standard summaries use T=0.2 for consistency, while clicking 'पुनः सारांश गर्नुहोस्' raises T=0.7 with alternative phrasing instructions, providing a fresh wording while preserving 100% of the facts.
+
+---
+
+## 3. Case Studies on Real Nepal Government Notices
 
 | Notice Tested | File Size | Document Type | Extraction Strategy | Key Facts Extracted Correctly |
 |---|---|---|---|---|
@@ -95,69 +56,36 @@ Target Organization: **Office of the Chief Minister and Council of Ministers, Lu
 
 ---
 
-## 🛠️ Technology Stack
+## 4. Endpoints & API Reference
 
-- **Frontend:** React 19, Vite, Tailwind CSS v4, Lucide React
-- **Backend:** Python 3.13, FastAPI, Uvicorn, httpx, python-dotenv
-- **Document Processing:** PyMuPDF (Fitz)
-- **OCR Engine:** Tesseract OCR v5.5 (Nepali \
-ep\ + English \eng\ traineddata)
-- **AI / LLM:** Google Gemini 3.5 Flash Lite
-- **Voice Synthesis:** gTTS (Google Text-to-Speech with \lang='ne'\)
-- **PDF Generation:** PyMuPDF with Microsoft Nirmala UI font collection
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | /api/notices/process | Batch upload multiple notice PDFs -> Extract -> Clean -> Summarize -> Suggest Questions |
+| POST | /api/notices/regenerate | Re-phrase summary with dynamic temperature without re-uploading |
+| POST | /api/notices/chat | Answer natural language questions in Nepali with exact page citations |
+| POST | /api/notices/tts | Synthesize 100% authentic native Nepali voice (gTTS lang='ne') |
+| POST | /api/notices/export-pdf | Download official branded summary PDF (<filename>_summarized.pdf) |
 
 ---
 
-## 🚀 Setup & Installation
+## 5. How to Run the Project
 
 ### Prerequisites
-- Python 3.11+
+- Python 3.11+ (tested on Python 3.13)
 - Node.js 18+ & npm
-- Tesseract OCR installed with \
-ep\ language pack
+- Tesseract OCR with nep and eng trained data
 
-### 1. Backend Setup
-\\\ash
+### Backend Setup
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-\\\
-
-Create \ackend/.env\ and add your Gemini API Key:
-\\\env
-GEMINI_API_KEY=AIzaSyYourActualKeyHere
-\\\
-
-Start the FastAPI backend:
-\\\ash
+# Set GEMINI_API_KEY in backend/.env
 uvicorn app.main:app --reload
-\\\
-Backend runs at: \http://127.0.0.1:8000\
 
-### 2. Frontend Setup
-In a new terminal:
-\\\ash
+### Frontend Setup
 cd frontend
 npm install
 npm run dev
-\\\
-Frontend runs at: \http://localhost:5173\
 
----
-
-## 🔌 API Endpoints Reference
-
-| Method | Endpoint | Description |
-|---|---|---|
-| \POST\ | \/api/notices/process\ | Batch upload notice PDFs -> Adaptive OCR -> Clean -> Grounded Summary -> Dynamic Questions |
-| \POST\ | \/api/notices/regenerate\ | Re-phrase summary with dynamic temperature without re-uploading |
-| \POST\ | \/api/notices/chat\ | Interactive Q&A chat with exact page citations (\[स्रोत: पृष्ठ १]\) |
-| \POST\ | \/api/notices/tts\ | Synthesizes pure native Nepali audio (\lang='ne'\) |
-| \POST\ | \/api/notices/export-pdf\ | Generates downloadable branded PDF (\<filename>_summarized.pdf\) |
-| \GET\ | \/health\ | Backend health check endpoint |
-
----
-
-## 📄 License
-This project is developed for educational and public governance transparency purposes.
+Open http://localhost:5173 in your browser.

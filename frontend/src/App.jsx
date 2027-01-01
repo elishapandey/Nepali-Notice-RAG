@@ -19,7 +19,8 @@ import {
   Download,
   Volume2,
   Square,
-  Pause
+  Pause,
+  Plus
 } from 'lucide-react';
 
 export default function App() {
@@ -82,6 +83,18 @@ export default function App() {
 
   const handleRemoveFile = (index) => {
     setFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleResetSession = () => {
+    handleStopSpeech();
+    setFiles([]);
+    setDocuments([]);
+    setSelectedDocIndex(0);
+    setActivePage(1);
+    setChatHistories({});
+    setError('');
+    setQuestion('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleProcessAll = async () => {
@@ -524,35 +537,49 @@ export default function App() {
         {/* Multi-Document Results Display */}
         {documents.length > 0 && currentDoc && (
           <div className="space-y-6">
-            {/* Document Selector Tabs */}
-            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center space-x-2 overflow-x-auto">
-              <div className="flex items-center space-x-1 text-xs font-bold text-slate-500 mr-2 shrink-0">
-                <Layers className="w-4 h-4 text-red-700" />
-                <span>सूचनाहरू:</span>
+         {/* Document Selector Tabs + New Upload Button */}
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center space-x-2 overflow-x-auto justify-between">
+              <div className="flex items-center space-x-2 overflow-x-auto">
+                <div className="flex items-center space-x-1 text-xs font-bold text-slate-500 mr-2 shrink-0">
+                  <Layers className="w-4 h-4 text-red-700" />
+                  <span>सूचनाहरू:</span>
+                </div>
+                {documents.map((doc, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      handleStopSpeech();
+                      setSelectedDocIndex(idx);
+                      setActivePage(1);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition shrink-0 cursor-pointer ${
+                      selectedDocIndex === idx
+                        ? 'bg-red-700 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span className="truncate max-w-[200px]">{doc.filename}</span>
+                    {doc.success ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <AlertCircle className="w-3 h-3 text-red-300" />
+                    )}
+                  </button>
+                ))}
               </div>
-              {documents.map((doc, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    handleStopSpeech();
-                    setSelectedDocIndex(idx);
-                    setActivePage(1);
-                  }}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition shrink-0 cursor-pointer ${
-                    selectedDocIndex === idx
-                      ? 'bg-red-700 text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span className="truncate max-w-[200px]">{doc.filename}</span>
-                  {doc.success ? (
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                  ) : (
-                    <AlertCircle className="w-3 h-3 text-red-300" />
-                  )}
-                </button>
-              ))}
+
+              {/* Start New Upload Button */}
+              <button
+                type="button"
+                onClick={handleResetSession}
+                className="px-3.5 py-1.5 bg-slate-50 hover:bg-red-50 hover:text-red-700 hover:border-red-200 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer shrink-0 ml-3"
+                title="सबै खाली गरी नयाँ सूचना अपलोड गर्नुहोस्"
+              >
+                <Plus className="w-3.5 h-3.5 text-red-700" />
+                <span>नयाँ सूचना अपलोड गर्नुहोस्</span>
+              </button>
             </div>
 
             {/* Document Error Display */}
