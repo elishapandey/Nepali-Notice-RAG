@@ -1,13 +1,15 @@
 ﻿import os
 import tempfile
 from typing import List, Dict, Any
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException,Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.services.pdf_services import extract_text_from_pdf
 from app.services.summarizer import generate_nepali_summary
 from app.services.qa_service import answer_notice_question
+from urllib.parse import quote
+from app.services.pdf_exporter import generate_summary_pdf
 
 app = FastAPI(
     title="Nepali Notice RAG Agent",
@@ -24,6 +26,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class ExportPdfRequest(BaseModel):
+    filename: str
+    summary: str
+    total_pages: int = 1
 
 class RegenerateRequest(BaseModel):
     extracted_text: str
@@ -211,3 +217,31 @@ def chat_with_notice(payload: ChatRequest):
     )
 
   return result
+
+@app.post("/api/notices/export-pdf")
+def export_summary_pdf(payload: ExportPdfRequest):
+    """
+    Generates and downloads a formatted Nepali PDF named <filename>_summarized.pdf.
+    """
+    if not payload.summary.strip():
+        raise HTTPException(status_code=400, detail="सारांश पाठ फेला परेन।")
+
+    # Generate PDF bytes
+    pdf_bytes = generate_summary_pdf(
+        original_filename=payload.filename,
+        summary_text=payload.summary,
+        total_pages=payload.total_pages
+    )
+
+    # Determine output filename: e.g., सचन_summarized.pdf
+    base_name = payload.filename.rsplit(".", 1)[0] if "." in payload.filename else payload.filename
+    output_filename = f"{base_name}_summarized.pdf"
+    encoded_filename = quote(output_filename)
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"
+        }
+    )

@@ -15,7 +15,8 @@ import {
   Layers,
   MessageSquare,
   Send,
-  HelpCircle
+  HelpCircle,
+  Download
 } from 'lucide-react';
 
 export default function App() {
@@ -139,6 +140,37 @@ export default function App() {
       setRegenerating(false);
     }
   };
+
+const handleDownloadPdf = async () => {
+  if (!currentDoc?.summary) return;
+
+  try {
+    const response = await fetch(`${API_BASE}/api/notices/export-pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: currentDoc.filename,
+        summary: currentDoc.summary,
+        total_pages: currentDoc.total_pages || 1,
+      }),
+    });
+
+    if (response.ok) {
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const baseName = currentDoc.filename.replace(/\.pdf$/i, '');
+      a.href = url;
+      a.download = `${baseName}_summarized.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    }
+  } catch (err) {
+    console.error('PDF Download failed', err);
+  }
+};
 
   const handleCopy = () => {
     if (currentDoc?.summary) {
@@ -423,7 +455,7 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                   </button>
                 </div>
 
-                {/* Tab 1: Summary Card */}
+               {/* Tab 1: Summary Card */}
                 {activeTab === 'summary' && (
                   <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -435,15 +467,33 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                           स्रोत फाइल: <span className="font-semibold text-slate-800">{currentDoc.filename}</span> ({currentDoc.total_pages} पृष्ठ)
                         </p>
                       </div>
+
+                      {/* Single Clean Button Row */}
                       <div className="flex items-center space-x-2">
+                        {/* Download PDF Button */}
                         <button
+                          type="button"
+                          onClick={handleDownloadPdf}
+                          className="px-3 py-1.5 bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer"
+                          title="सारांश PDF डाउनलोड गर्नुहोस्"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>PDF डाउनलोड</span>
+                        </button>
+
+                        {/* Copy Button */}
+                        <button
+                          type="button"
                           onClick={handleCopy}
                           className="px-3 py-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer"
                         >
                           {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                           <span>{copied ? 'प्रतिलिपि भयो' : 'कपी गर्नुहोस्'}</span>
                         </button>
+
+                        {/* Regenerate Summary Button */}
                         <button
+                          type="button"
                           onClick={handleRegenerate}
                           disabled={regenerating}
                           className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer disabled:opacity-50"
@@ -453,6 +503,10 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                         </button>
                       </div>
                     </div>
+
+                  
+
+                   
 
                     {/* Summary Text Content */}
                     <div className="bg-slate-50/80 rounded-xl p-6 border border-slate-100">
