@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useState, useRef } from 'react';
 import {
   UploadCloud,
   FileText,
@@ -16,7 +16,10 @@ import {
   MessageSquare,
   Send,
   HelpCircle,
-  Download
+  Download,
+  Volume2,
+  Square,
+  Pause
 } from 'lucide-react';
 
 export default function App() {
@@ -26,9 +29,16 @@ export default function App() {
   const [error, setError] = useState('');
   const [documents, setDocuments] = useState([]);
   const [selectedDocIndex, setSelectedDocIndex] = useState(0);
-  const [activeTab, setActiveTab] = useState('summary'); // 'summary' or 'source'
+  const [activeTab, setActiveTab] = useState('summary');
   const [activePage, setActivePage] = useState(1);
   const [copied, setCopied] = useState(false);
+  // Q&A Copy Feedback State
+  const [copiedChatIndex, setCopiedChatIndex] = useState(null);
+
+  // Audio State
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [isPausedAudio, setIsPausedAudio] = useState(false);
+  const audioRef = useRef(null);
 
   // Chat State
   const [chatHistories, setChatHistories] = useState({});
@@ -81,6 +91,7 @@ export default function App() {
     setError('');
     setDocuments([]);
     setChatHistories({});
+    handleStopSpeech();
 
     const formData = new FormData();
     files.forEach((f) => {
@@ -116,6 +127,7 @@ export default function App() {
   const handleRegenerate = async () => {
     if (!currentDoc?.extracted_text) return;
 
+    handleStopSpeech();
     setRegenerating(true);
     try {
       const response = await fetch(`${API_BASE}/api/notices/regenerate`, {
@@ -141,37 +153,6 @@ export default function App() {
     }
   };
 
-const handleDownloadPdf = async () => {
-  if (!currentDoc?.summary) return;
-
-  try {
-    const response = await fetch(`${API_BASE}/api/notices/export-pdf`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        filename: currentDoc.filename,
-        summary: currentDoc.summary,
-        total_pages: currentDoc.total_pages || 1,
-      }),
-    });
-
-    if (response.ok) {
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      const baseName = currentDoc.filename.replace(/\.pdf$/i, '');
-      a.href = url;
-      a.download = `${baseName}_summarized.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-    }
-  } catch (err) {
-    console.error('PDF Download failed', err);
-  }
-};
-
   const handleCopy = () => {
     if (currentDoc?.summary) {
       navigator.clipboard.writeText(currentDoc.summary);
@@ -180,6 +161,156 @@ const handleDownloadPdf = async () => {
     }
   };
 
+  const handleCopyChatAnswer = async (index, questionText, answerText) => {
+    const formattedCopyText = questionText
+      ? `प्रश्न: ${questionText}\nउत्तर: ${answerText}`
+      : answerText;
+
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(formattedCopyText);
+      } else {
+        // Fallback for all browser environments
+        const textArea = document.createElement('textarea');
+        textArea.value = formattedCopyText;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        textArea.remove();
+      }
+
+      setCopiedChatIndex(index);
+      setTimeout(() => setCopiedChatIndex(null), 2000);
+    } catch (err) {
+      console.error('Failed to copy', err);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!currentDoc?.summary) return;
+
+    try {
+      const response = await fetch(`${API_BASE}/api/notices/export-pdf`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: currentDoc.filename,
+          summary: currentDoc.summary,
+          total_pages: currentDoc.total_pages || 1,
+        }),
+      });
+
+      if (response.ok) {
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const baseName = currentDoc.filename.replace(/\.pdf$/i, '');
+        a.href = url;
+        a.download = `${baseName}_summarized.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      console.error('PDF Download failed', err);
+    }
+  };
+
+  // Audio Controls
+  const cleanTextForSpeech = (text) => {
+    if (!text) return '';
+    return text
+      .replace(/[*#_=~`|]/g, '')
+      .replace(/===.*?===/g, '')
+      .replace(/\[स्रोत:.*?\]/g, '')
+      .replace(/https?:\/\/\S+/g, 'वेबसाइट')
+      .replace(/[^\u0900-\u097F0-9\s,।?]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  const handleToggleSpeech = async () => {
+    // If playing -> Stop
+    if (isPlayingAudio) {
+      handleStopSpeech();
+      return;
+    }
+
+    const textToSpeak = cleanTextForSpeech(currentDoc?.summary);
+    if (!textToSpeak) return;
+
+    setIsPlayingAudio(true);
+
+    try {
+      // Call backend pure Nepali voice engine (lang='ne')
+      const response = await fetch(`${API_BASE}/api/notices/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: textToSpeak }),
+      });
+
+      if (response.ok) {
+        const audioBlob = await response.blob();
+        const audioUrl = window.URL.createObjectURL(audioBlob);
+
+        const audio = new Audio(audioUrl);
+        audioRef.current = audio;
+
+        audio.onplay = () => setIsPlayingAudio(true);
+        audio.onended = () => {
+          setIsPlayingAudio(false);
+          window.URL.revokeObjectURL(audioUrl);
+        };
+        audio.onerror = () => {
+          setIsPlayingAudio(false);
+          alert('अडियो बजाउन सकिएन।');
+        };
+
+        await audio.play();
+      } else {
+        setIsPlayingAudio(false);
+      }
+    } catch (err) {
+      setIsPlayingAudio(false);
+      console.error('Nepali TTS error', err);
+    }
+  };
+   
+
+  const handleGoogleTtsFallback = (text) => {
+    try {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      const query = encodeURIComponent(text.slice(0, 180));
+      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=ne&client=tw-ob&q=${query}`;
+      const audio = new Audio(ttsUrl);
+      audioRef.current = audio;
+
+      audio.onplay = () => setIsPlayingAudio(true);
+      audio.onended = () => setIsPlayingAudio(false);
+      audio.onerror = () => setIsPlayingAudio(false);
+
+      audio.play().catch(() => setIsPlayingAudio(false));
+    } catch (e) {
+      setIsPlayingAudio(false);
+    }
+  };
+
+  const handleStopSpeech = () => {
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setIsPlayingAudio(false);
+    setIsPausedAudio(false);
+  };
+
+  // Chat Handlers
   const handleSendQuestion = async (customQ = null) => {
     const qToSend = (customQ || question).trim();
     if (!qToSend || !currentDoc || answering) return;
@@ -201,6 +332,7 @@ const handleDownloadPdf = async () => {
           question: qToSend,
           extracted_text: currentDoc.extracted_text,
           pages: currentDoc.pages,
+          is_regeneration: false,
         }),
       });
 
@@ -230,7 +362,7 @@ const handleDownloadPdf = async () => {
     }
   };
 
-const handleRegenerateAnswer = async (msgIndex, questionText) => {
+  const handleRegenerateAnswer = async (msgIndex, questionText) => {
     if (!questionText || !currentDoc || answering) return;
 
     setAnswering(true);
@@ -242,7 +374,7 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
           question: questionText,
           extracted_text: currentDoc.extracted_text,
           pages: currentDoc.pages,
-          is_regeneration: true, // Tells backend to use higher temperature and fresh phrasing!
+          is_regeneration: true,
         }),
       });
 
@@ -260,6 +392,7 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
       setAnswering(false);
     }
   };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       {/* Header */}
@@ -401,6 +534,7 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                 <button
                   key={idx}
                   onClick={() => {
+                    handleStopSpeech();
                     setSelectedDocIndex(idx);
                     setActivePage(1);
                   }}
@@ -455,7 +589,7 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                   </button>
                 </div>
 
-               {/* Tab 1: Summary Card */}
+                {/* Tab 1: Summary Card */}
                 {activeTab === 'summary' && (
                   <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -468,8 +602,35 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                         </p>
                       </div>
 
-                      {/* Single Clean Button Row */}
+                      {/* Clean Button Group */}
                       <div className="flex items-center space-x-2">
+                        {/* Audio / Listen Button */}
+                        <div className="flex items-center space-x-1 bg-red-50 border border-red-200 rounded-lg p-0.5">
+                          <button
+                            type="button"
+                            onClick={handleToggleSpeech}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded-md flex items-center space-x-1.5 transition cursor-pointer ${
+                              isPlayingAudio
+                                ? 'bg-red-700 text-white'
+                                : 'text-red-700 hover:bg-red-100'
+                            }`}
+                            title={isPlayingAudio ? 'रोक्नुहोस् (Pause/Stop)' : 'सारांश सुन्नुहोस् (Listen)'}
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                            <span>{isPlayingAudio ? 'रोक्नुहोस्' : 'सुन्नुहोस्'}</span>
+                          </button>
+                          {isPlayingAudio && (
+                            <button
+                              type="button"
+                              onClick={handleStopSpeech}
+                              className="p-1 text-red-700 hover:bg-red-100 rounded-md transition cursor-pointer"
+                              title="बन्द गर्नुहोस् (Stop)"
+                            >
+                              <Square className="w-3 h-3 fill-current" />
+                            </button>
+                          )}
+                        </div>
+
                         {/* Download PDF Button */}
                         <button
                           type="button"
@@ -494,7 +655,10 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                         {/* Regenerate Summary Button */}
                         <button
                           type="button"
-                          onClick={handleRegenerate}
+                          onClick={() => {
+                            handleStopSpeech();
+                            handleRegenerate();
+                          }}
                           disabled={regenerating}
                           className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition cursor-pointer disabled:opacity-50"
                         >
@@ -503,10 +667,6 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                         </button>
                       </div>
                     </div>
-
-                  
-
-                   
 
                     {/* Summary Text Content */}
                     <div className="bg-slate-50/80 rounded-xl p-6 border border-slate-100">
@@ -583,7 +743,7 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                     </div>
                   </div>
 
-                  {/* Suggested Questions (Dynamic from AI or Default) */}
+                  {/* Suggested Questions */}
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-slate-500 flex items-center space-x-1">
                       <HelpCircle className="w-3.5 h-3.5 text-red-700" />
@@ -649,14 +809,23 @@ const handleRegenerateAnswer = async (msgIndex, questionText) => {
                                   <span>पुनः उत्तर लिनुहोस्</span>
                                 </button>
                                 <span>•</span>
-                                <button
+                            <button
                                   type="button"
-                                  onClick={() => navigator.clipboard.writeText(msg.text)}
+                                  onClick={() => handleCopyChatAnswer(idx, userQ, msg.text)}
                                   className="text-slate-600 hover:text-slate-900 flex items-center space-x-1 transition cursor-pointer"
                                   title="उत्तर कपी गर्नुहोस्"
                                 >
-                                  <Copy className="w-3 h-3" />
-                                  <span>कपी</span>
+                                  {copiedChatIndex === idx ? (
+                                    <>
+                                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                      <span className="text-emerald-600 font-semibold">कपी भयो!</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      <span>कपी</span>
+                                    </>
+                                  )}
                                 </button>
                               </div>
                             )}

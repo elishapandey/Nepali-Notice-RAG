@@ -1,5 +1,7 @@
 ﻿import os
 import tempfile
+from io import BytesIO
+from gtts import gTTS
 from typing import List, Dict, Any
 from fastapi import FastAPI, UploadFile, File, HTTPException,Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,6 +32,9 @@ class ExportPdfRequest(BaseModel):
     filename: str
     summary: str
     total_pages: int = 1
+
+class TTSRequest(BaseModel):
+  text: str
 
 class RegenerateRequest(BaseModel):
     extracted_text: str
@@ -245,3 +250,24 @@ def export_summary_pdf(payload: ExportPdfRequest):
             "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"
         }
     )
+
+@app.post("/api/notices/tts")
+def generate_nepali_audio(payload: TTSRequest):
+  """Generates pure, authentic Nepali audio using Google's Nepali voice engine (lang='ne')."""
+  text = payload.text.strip()
+  if not text:
+    raise HTTPException(status_code=400, detail="पाठ फेला परेन।")
+
+  # Limit text to first 3000 characters for snappy playback
+  clean_text = text[:3000]
+
+  try:
+    # lang='ne' guarantees authentic Nepali voice!
+    tts = gTTS(text=clean_text, lang="ne", slow=False)
+    audio_buffer = BytesIO()
+    tts.write_to_fp(audio_buffer)
+    audio_buffer.seek(0)
+
+    return Response(content=audio_buffer.read(), media_type="audio/mpeg")
+  except Exception as e:
+    raise HTTPException(status_code=500, detail=f"अडियो बनाउन सकिएन: {str(e)}")
